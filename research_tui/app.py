@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
+import subprocess
 import sys
 import webbrowser
 from dataclasses import dataclass, field
@@ -22,6 +24,29 @@ from . import entities as E
 from . import config as cfgmod
 from .client import ApiError, ResearchClient
 from .config import Config, ConfigError
+
+_CLIPBOARD_COMMANDS = (
+    ["pbcopy"],
+    ["wl-copy"],
+    ["xclip", "-selection", "clipboard"],
+    ["xsel", "--clipboard", "--input"],
+    ["clip"],
+)
+
+
+def _system_copy(text: str) -> bool:
+    """Kopiera via operativsystemets urklippsverktyg. False om inget fanns eller det misslyckades."""
+    for cmd in _CLIPBOARD_COMMANDS:
+        if shutil.which(cmd[0]) is None:
+            continue
+        try:
+            subprocess.run(cmd, input=text.encode("utf-8"), check=True, timeout=2,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return True
+        except (OSError, subprocess.SubprocessError):
+            continue
+    return False
+
 
 HELP = """\
 [b]Sökning[/b]
@@ -388,7 +413,9 @@ class ResearchApp(App):
         if item is None:
             return
         value = E.primary_id(self.view.kind, item)
-        self.copy_to_clipboard(value)
+        if not _system_copy(value):
+            # OSC 52 – fungerar bara i terminaler som stöder det (inte macOS Terminal.app).
+            self.copy_to_clipboard(value)
         self.notify(f"Kopierade {value}")
 
     def action_open_web(self) -> None:
