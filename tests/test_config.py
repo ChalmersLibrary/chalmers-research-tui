@@ -151,3 +151,75 @@ async def test_no_credentials_sent_without_config(tmp_path):
     await client.get("api", "/x")
     await client.aclose()
     assert seen["auth"] is None
+
+
+LOGS = FULL + """
+[services.logs]
+url = "https://elk.example.org:9200/"
+user = "elk"
+password = "elkpass"
+edit_index = "events-x"
+"""
+
+
+def test_logs_service_is_optional(tmp_path):
+    assert C.load(write(tmp_path, FULL), env={}).logs is None
+    cfg = C.load(write(tmp_path, LOGS), env={})
+    assert cfg.logs.url == "https://elk.example.org:9200"
+    assert cfg.logs.edit_index == "events-x" and cfg.logs.log_index == C.DEFAULT_LOG_INDEX
+    assert cfg.logs.user == "elk"
+    env = {"RESEARCH_LOGS_URL": "https://other.example.org"}
+    assert C.load(write(tmp_path, LOGS), env=env).logs.url == "https://other.example.org"
+
+
+def test_logs_alone_does_not_count_as_logged_in(tmp_path):
+    text = "\n".join(f'[services.{n}]\nurl = "https://{n}.example.org"' for n in C.SERVICES)
+    text += '\n[services.logs]\nurl = "https://elk.example.org"\nuser = "u"\npassword = "p"\n'
+    cfg = C.load(write(tmp_path, text), env={})
+    assert cfg.logs.has_auth and not cfg.has_auth
+
+
+@pytest.mark.parametrize("text,needle", [
+    (FULL + '[services.logs]\nurl = "https://x"\nedit_index = "a/b"', "indexnamn"),
+    (FULL + '[services.logs]\nurl = "https://x"\nlog_index = "Logstash-*"', "indexnamn"),
+    (FULL.replace('url = "https://api.example.org/"', 'url = "https://api.example.org/"\nedit_index = "a"'),
+     "Okända inställningar i [services.api]"),
+])
+def test_bad_logs_config_is_rejected(tmp_path, text, needle):
+    with pytest.raises(C.ConfigError) as e:
+        C.load(write(tmp_path, text), env={})
+    assert needle in str(e.value)
+
+
+async def test_search_posts_to_index_with_logs_credentials_only(tmp_path):
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.method, request.url.host, request.url.path, request.url.params.get("ignore_unavailable"),
+                     request.headers.get("authorization"), request.content))
+        if request.url.path.endswith("/_search"):
+            return httpx.Response(200, json={"hits": {"total": 0, "hits": []}})
+        return httpx.Response(200, json=[])
+
+    cfg = C.load(write(tmp_path, LOGS), env={})
+    client = ResearchClient(cfg, transport=httpx.MockTransport(handler))
+    body = {"query": {"term": {"publicationId.keyword": "abc"}}}
+    await client.search("events-x", body)
+    await client.search("events-x", body)                      # cachat: inget nytt anrop
+    await client.get("api", "/x")
+    await client.aclose()
+    method, host, path, ignore, auth, content = seen[0]
+    assert (method, host, path, ignore) == ("POST", "elk.example.org", "/events-x/_search", "true")
+    assert b"publicationId.keyword" in content
+    assert len(seen) == 2 and auth != seen[1][4]               # Research-tjänsten får inte ELK-inloggningen
+
+
+async def test_es_error_reason_is_shown(tmp_path):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"error": {"root_cause": [{"reason": "No mapping found for [time]"}]}})
+
+    client = ResearchClient(C.load(write(tmp_path, LOGS), env={}), transport=httpx.MockTransport(handler))
+    with pytest.raises(Exception) as e:
+        await client.search("events-x", {})
+    await client.aclose()
+    assert "No mapping found for [time]" in str(e.value)

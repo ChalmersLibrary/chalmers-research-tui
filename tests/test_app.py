@@ -194,3 +194,32 @@ async def test_login_required_is_explained():
         await pilot.pause(0.3)
         assert "kräver inloggning" in app.message
         assert "inställningsfilen" in app.message
+
+
+async def test_loading_indicator_while_fetching():
+    import asyncio
+    from research_tui.app import SPINNER, ViewState
+
+    gate = asyncio.Event()
+
+    async def slow(start):
+        await gate.wait()
+        return [PUB], None
+
+    app = make_app()
+    async with app.run_test() as pilot:
+        app.open_view(ViewState("publication", "Långsam", slow))
+        await pilot.pause(0.3)
+        status = str(app.query_one("#status").render())
+        assert status[0] in SPINNER and "Hämtar Långsam" in status
+        assert app.query_one("#results").loading                    # prickar över listan
+        await pilot.pause(1.0)
+        assert "(1 s)" in str(app.query_one("#status").render())    # visar hur länge det pågått
+
+        # En ny sökning avbryter den långsamma; indikatorn ska följa den nya och sedan försvinna
+        await pilot.press("slash", *"homogenization", "enter")
+        await pilot.pause(0.4)
+        assert not app._busy and not app.query_one("#results").loading
+        assert str(app.query_one("#status").render())[0] not in SPINNER
+        assert app.view.items and app.view.items[0]["Title"].startswith("Investigation")
+        gate.set()

@@ -6,6 +6,7 @@ Inga adresser eller lösenord finns i koden.
 from __future__ import annotations
 
 import os
+import re
 import stat
 import sys
 import tomllib
@@ -14,7 +15,11 @@ from pathlib import Path
 from typing import Any
 
 SERVICES = ("api", "publications", "persons", "organizations")
+OPTIONAL = ("logs",)  # Elasticsearch med ändringshistorik och loggar; utan den döljs historiken
 DEFAULT_WEB_URL = "https://research.chalmers.se"
+DEFAULT_EDIT_INDEX = "research-publications-events"
+DEFAULT_LOG_INDEX = "logstash-*"
+_INDEX = re.compile(r"^[a-z0-9._*,-]+$")
 
 TEMPLATE = """\
 # Inställningar för chalmers-research-tui.
@@ -47,6 +52,15 @@ url = ""
 # url = "..."
 # user = "..."
 # password = "..."
+
+# Valfritt: Elasticsearch med publikationernas ändringshistorik och loggar (tangenten h).
+# Utan den här sektionen visas ingen historik. Indexnamnen nedan är standard.
+# [services.logs]
+# url = "https://...:9200"
+# user = "..."
+# password = "..."
+# edit_index = "research-publications-events"
+# log_index = "logstash-*"
 """
 
 
@@ -66,6 +80,12 @@ class ServiceConfig:
 
 
 @dataclass
+class LogsConfig(ServiceConfig):
+    edit_index: str = DEFAULT_EDIT_INDEX
+    log_index: str = DEFAULT_LOG_INDEX
+
+
+@dataclass
 class Config:
     services: dict[str, ServiceConfig]
     web_url: str = DEFAULT_WEB_URL
@@ -74,7 +94,13 @@ class Config:
 
     @property
     def has_auth(self) -> bool:
-        return any(s.has_auth for s in self.services.values())
+        """Inloggad mot någon av Research-tjänsterna (Elasticsearch räknas inte)."""
+        return any(s.has_auth for name, s in self.services.items() if name in SERVICES)
+
+    @property
+    def logs(self) -> LogsConfig | None:
+        logs = self.services.get("logs")
+        return logs if isinstance(logs, LogsConfig) else None
 
 
 def default_path() -> Path:
@@ -132,21 +158,22 @@ def load(path: Path | None = None, env: dict[str, str] | None = None) -> Config:
     raw_services = raw.get("services") or {}
     if not isinstance(raw_services, dict):
         raise ConfigError("[services] måste vara en tabell.")
-    bad = set(raw_services) - set(SERVICES)
+    bad = set(raw_services) - set(SERVICES) - set(OPTIONAL)
     if bad:
         raise ConfigError(
-            f"Okänd tjänst i {path}: {', '.join(sorted(bad))}. Giltiga: {', '.join(SERVICES)}"
+            f"Okänd tjänst i {path}: {', '.join(sorted(bad))}. Giltiga: {', '.join(SERVICES + OPTIONAL)}"
         )
 
     services: dict[str, ServiceConfig] = {}
     missing: list[str] = []
-    for name in SERVICES:
+    for name in SERVICES + OPTIONAL:
         entry = raw_services.get(name) or {}
         if isinstance(entry, str):  # genväg: api = "https://..."
             entry = {"url": entry}
         if not isinstance(entry, dict):
             raise ConfigError(f"[services.{name}] måste vara en tabell eller en adress.")
-        extra = set(entry) - {"url", "user", "password"}
+        allowed = {"url", "user", "password"} | ({"edit_index", "log_index"} if name == "logs" else set())
+        extra = set(entry) - allowed
         if extra:
             raise ConfigError(f"Okända inställningar i [services.{name}]: {', '.join(sorted(extra))}")
         url = _url(
@@ -154,13 +181,24 @@ def load(path: Path | None = None, env: dict[str, str] | None = None) -> Config:
             f"services.{name}.url",
         )
         if url is None:
-            missing.append(name)
+            if name in SERVICES:
+                missing.append(name)
             continue
-        services[name] = ServiceConfig(
+        common = dict(
             url=url,
             user=_str(entry.get("user"), f"services.{name}.user") or user,
             password=_str(entry.get("password"), f"services.{name}.password") or password,
         )
+        if name == "logs":
+            indices = {}
+            for key, default in (("edit_index", DEFAULT_EDIT_INDEX), ("log_index", DEFAULT_LOG_INDEX)):
+                value = _str(entry.get(key), f"services.logs.{key}") or default
+                if not _INDEX.match(value):
+                    raise ConfigError(f"services.logs.{key} är inget giltigt indexnamn: {value!r}")
+                indices[key] = value
+            services[name] = LogsConfig(**common, **indices)
+        else:
+            services[name] = ServiceConfig(**common)
 
     if missing:
         where = str(source or path)

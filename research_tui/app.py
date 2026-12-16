@@ -6,6 +6,7 @@ import json
 import shutil
 import subprocess
 import sys
+import time
 import webbrowser
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -48,6 +49,11 @@ def _system_copy(text: str) -> bool:
     return False
 
 
+SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+OVERLAY_DELAY = 0.15  # sekunder; snabba (cachade) svar ska inte blinka till
+BUSY_STYLE = "bold yellow"  # syns mot statusradens blå bakgrund i både ljust och mörkt tema
+
+
 HELP = """\
 [b]Sökning[/b]
   1-4        byt mellan publikationer, projekt, personer, enheter
@@ -57,6 +63,7 @@ HELP = """\
   j / k      ner / upp          g / G   först / sist
   Ctrl+d/u   sida ner / upp     Enter   hämta hela posten
   r          relaterat (publikationer, projekt, personer, enheter)
+  h          historik för en publikation: ändringar och loggar
   Esc / Backspace   tillbaka till föregående lista
 
 [b]Övrigt[/b]
@@ -141,7 +148,7 @@ class ResearchApp(App):
     #tabs { height: 1; padding: 0 1; background: $boost; }
     #search { margin: 0 0; }
     #main { height: 1fr; }
-    #results { width: 55%; }
+    #results { width: 55%; height: 100%; }  /* fyller ytan, så att laddningsindikatorn hamnar mitt i */
     #detailbox { width: 45%; border-left: solid $primary; padding: 0 1; }
     #main.stacked { layout: vertical; }
     #main.stacked #results { width: 100%; height: 1fr; }
@@ -156,6 +163,7 @@ class ResearchApp(App):
         Binding("4", "kind('organization')", "Enheter", show=False),
         Binding("slash", "focus_search", "Sök"),
         Binding("r", "related", "Relaterat"),
+        Binding("h", "history", "Historik"),
         Binding("escape", "back", "Tillbaka"),
         Binding("backspace", "back", show=False),
         Binding("v", "layout", "Layout"),
@@ -186,7 +194,10 @@ class ResearchApp(App):
         self.roots: dict[str, ViewState] = {}
         self.fulls: set[int] = set()
         self.message = ""
-        self._fetching = False
+        # Pågående hämtningar: grupp → (token, text, starttid). Token skiljer en avbruten hämtning
+        # från den som ersatt den, så att den gamla inte städar bort den nyas indikator.
+        self._busy: dict[str, tuple[object, str, float]] = {}
+        self._frame = 0
         self.web_base = config.web_url
 
     # ------------------------------------------------------------------ layout
@@ -203,6 +214,7 @@ class ResearchApp(App):
         yield Footer()
 
     def on_mount(self) -> None:
+        self._spinner = self.set_interval(0.08, self._tick, pause=True)
         self._refresh_chrome()
         self.query_one("#detail", Static).update(Text.from_markup(HELP))
         self.query_one("#search", Input).focus()
@@ -222,6 +234,9 @@ class ResearchApp(App):
         self.query_one("#tabs", Static).update("  ".join(parts))
         self.query_one("#search", Input).placeholder = f"Sök {E.KIND_LABEL[self.kind].lower()} …  (Enter)"
 
+        self._refresh_status()
+
+    def _refresh_status(self) -> None:
         crumbs = " › ".join(v.title for v in [*self.history, self.view] if v.title)
         if self.view.loaded or self.view.items:
             total = self.view.total if self.view.total is not None else len(self.view.items)
@@ -230,9 +245,48 @@ class ResearchApp(App):
             count = ""
         auth = "inloggad" if self.client.has_auth else "ej inloggad"
         msg = f"  ⚠ {self.message}" if self.message else ""
-        self.query_one("#status", Static).update(
-            Text(f"{self.lang} · {auth} · {crumbs}{count}{msg}", overflow="ellipsis", no_wrap=True)
-        )
+        status = Text(overflow="ellipsis", no_wrap=True)
+        if self._busy:
+            _, label, started = max(self._busy.values(), key=lambda b: b[2])
+            secs = int(time.monotonic() - started)
+            status.append(f"{SPINNER[self._frame % len(SPINNER)]} {label}", style=BUSY_STYLE)
+            status.append((f" ({secs} s)" if secs >= 1 else "") + "  ", style=BUSY_STYLE)
+        status.append(f"{self.lang} · {auth} · {crumbs}{count}{msg}")
+        self.query_one("#status", Static).update(status)
+
+    # ------------------------------------------------------------------ laddningsindikator
+
+    def _tick(self) -> None:
+        self._frame += 1
+        self._refresh_status()
+
+    def _busy_start(self, group: str, label: str, widget_id: str | None) -> object:
+        """Visa att något hämtas: spinner i statusraden direkt, och efter en kort stund
+        en laddningsindikator över listan eller detaljrutan."""
+        token = object()
+        self._busy[group] = (token, label, time.monotonic())
+        self._spinner.resume()
+        self._refresh_status()
+        if widget_id:
+            def overlay() -> None:
+                if self._busy.get(group, (None,))[0] is token:
+                    self.query_one(widget_id).loading = True
+            self.set_timer(OVERLAY_DELAY, overlay)
+        return token
+
+    def _busy_stop(self, group: str, token: object, widget_id: str | None) -> None:
+        if self._busy.get(group, (None,))[0] is not token:
+            return  # en nyare hämtning i samma grupp har tagit över
+        del self._busy[group]
+        if widget_id:
+            self.query_one(widget_id).loading = False
+        if not self._busy:
+            self._spinner.pause()
+        self._refresh_status()
+
+    @property
+    def _fetching(self) -> bool:
+        return "fetch" in self._busy
 
     def _render_table(self) -> None:
         table = self.query_one("#results", DataTable)
@@ -262,7 +316,9 @@ class ResearchApp(App):
             box.update("")
             return
         if self.raw:
-            box.update(JSON(json.dumps(item, ensure_ascii=False, default=str)))
+            # Historikrader: visa dokumentet från Elasticsearch, inte det som räknats fram ur det
+            raw = item.get("_source", item) if self.view.kind == "event" else item
+            box.update(JSON(json.dumps(raw, ensure_ascii=False, default=str)))
         else:
             box.update(E.render_detail(self.view.kind, item, self.lang, id(item) in self.fulls, self.web_base))
 
@@ -279,30 +335,33 @@ class ResearchApp(App):
 
     @work(exclusive=True, group="fetch")
     async def _fetch(self, view: ViewState, start: int) -> None:
-        self._fetching = True
         self.message = ""
-        self.query_one("#status", Static).update(f"Hämtar … {view.title}")
+        # Första sidan: indikator över listan. Fler träffar: bara i statusraden, listan finns kvar.
+        widget = "#results" if start == 0 else None
+        label = f"Hämtar {view.title}" if start == 0 else f"Hämtar fler ({len(view.items)}–{len(view.items) + E.PAGE})"
+        token = self._busy_start("fetch", label, widget)
         try:
             items, total = await view.loader(start)
         except ApiError as exc:
             self.message = str(exc)
             view.loaded = True
-            self._fetching = False
+            self._busy_stop("fetch", token, widget)
             if self.view is view:
                 self._render_table()
             return
         except Exception as exc:  # oväntat fel ska inte krascha gränssnittet
             self.message = f"Oväntat fel: {exc.__class__.__name__}: {exc}"
-            self._fetching = False
+            self._busy_stop("fetch", token, widget)
             if self.view is view:
                 self._refresh_chrome()
             return
+        finally:  # även när hämtningen avbryts av en ny
+            self._busy_stop("fetch", token, widget)
         if total is None:  # hela listan på en gång: sortera här; sidindelade sorteras av servern
             items = E.sort_items(view.kind, items)
         view.items = items if start == 0 else [*view.items, *items]
         view.total = total
         view.loaded = True
-        self._fetching = False
         if self.view is view:
             self._render_table()
             if not view.items:
@@ -315,11 +374,14 @@ class ResearchApp(App):
         if ep is None:
             self.notify("Posten saknar id att hämta med.", severity="warning")
             return
+        token = self._busy_start("full", "Hämtar hela posten", "#detailbox")
         try:
             full = await self.client.get(*ep)
         except ApiError as exc:
             self.notify(str(exc), severity="error", timeout=8)
             return
+        finally:
+            self._busy_stop("full", token, "#detailbox")
         if isinstance(full, dict):
             item.update(full)
             self.fulls.add(id(item))
@@ -347,6 +409,8 @@ class ResearchApp(App):
 
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
         item = self._current()
+        if self.view.kind == "event":  # historikraden är redan hel
+            return
         if item is not None and id(item) not in self.fulls:
             self._fetch_full(self.view, item)
 
@@ -390,6 +454,24 @@ class ResearchApp(App):
                 self.open_view(ViewState(opt.kind, opt.title, opt.loader))
 
         self.push_screen(RelatedMenu(options), chosen)
+
+    def action_history(self) -> None:
+        item = self._current()
+        if item is None:
+            return
+        if self.view.kind != "publication":
+            what = "Projekt loggas inte" if self.view.kind == "project" else "Det finns ingen historik"
+            self.notify(f"{what} i Elasticsearch. Historik finns bara för publikationer.", severity="warning")
+            return
+        if self.client.config.logs is None:
+            self.notify("Historik kräver [services.logs] i inställningsfilen (se config.example.toml).",
+                        severity="warning", timeout=8)
+            return
+        if not item.get("Id"):
+            self.notify("Posten saknar id att söka historik med.", severity="warning")
+            return
+        rel = E.history_related(self.client, item, self.lang)
+        self.open_view(ViewState(rel.kind, rel.title, rel.loader))
 
     def action_layout(self) -> None:
         self.stacked = not self.stacked

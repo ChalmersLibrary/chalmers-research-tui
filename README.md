@@ -39,14 +39,23 @@ url = "https://..."
 # user/password kan skrivas över per tjänst
 [services.organizations]
 url = "https://..."
+
+[services.logs]              # valfritt: Elasticsearch för historik (tangenten h)
+url = "https://...:9200"
+user = "..."
+password = "..."
+# edit_index = "research-publications-events"   (standard)
+# log_index = "logstash-*"                      (standard)
 ```
 
 Se `config.example.toml` för hela mallen. Några regler:
 
-- Adresserna är obligatoriska för alla fyra tjänster. Saknas någon avslutas programmet med ett tydligt fel.
+- Adresserna är obligatoriska för de fyra Research-tjänsterna. Saknas någon avslutas programmet med ett tydligt fel.
+  `[services.logs]` är valfri; utan den finns ingen historik.
 - Inloggningen skickas bara till den tjänst den gäller, aldrig till de andra.
 - Miljövariabler skriver över filen: `RESEARCH_USER`, `RESEARCH_PASS`, `RESEARCH_API_URL`,
-  `RESEARCH_PUBLICATIONS_URL`, `RESEARCH_PERSONS_URL`, `RESEARCH_ORGANIZATIONS_URL`, `RESEARCH_WEB_URL`.
+  `RESEARCH_PUBLICATIONS_URL`, `RESEARCH_PERSONS_URL`, `RESEARCH_ORGANIZATIONS_URL`, `RESEARCH_LOGS_URL`,
+  `RESEARCH_WEB_URL`.
 - Filen innehåller lösenord. Den ligger utanför repot, `--init` skapar den med rättigheterna 600,
   och programmet varnar om andra kan läsa den. `config.toml` är med i `.gitignore`.
 - Flera miljöer (test/prod): ha en fil per miljö och starta med `research-tui --config prod.toml`.
@@ -60,6 +69,7 @@ Se `config.example.toml` för hela mallen. Några regler:
 | `j` `k` `g` `G` `Ctrl+d` `Ctrl+u` | Navigera i listan |
 | `Enter` | Hämta hela posten (detaljvyn uppdateras) |
 | `r` | Relaterat: publikationer, projekt, personer, enheter, finansiärer |
+| `h` | Historik för en publikation: ändringar och loggar (kräver `[services.logs]`) |
 | `Esc` / `Backspace` | Tillbaka till föregående lista |
 | `v` | Byt layout: lista och detaljer sida vid sida, eller listan över hela bredden med detaljerna under |
 | `x` | Visa rått JSON för vald post |
@@ -70,13 +80,33 @@ Se `config.example.toml` för hela mallen. Några regler:
 
 Listor hämtar fler träffar automatiskt när du scrollar mot slutet (50 åt gången). Svar cachas i två minuter.
 
+## Historik
+
+`h` på en publikation (eller "Historik" i `r`-menyn) visar allt som hänt med posten, nyast först:
+
+- **Ändringar** ur händelseindexet (`edit_index`): skapad, ändrad, validerad, borttagen, och av vem.
+  Indexet sparar hela posten vid varje händelse; vad som ändrats räknas fram mot föregående version,
+  fält för fält (författare med namn, identifierare, ämnen, källa …). Id:n och tidsstämplar som byts
+  vid varje sparning räknas inte som ändringar. Långa texter visas som ord-diff.
+- Vissa händelser innehåller bara det som ändrades (t.ex. en tidskrifts ISSN eller förlag) och visas
+  så; några saknar data helt. Versioner sparade utan författare (`HasPersons=false`) tolkas inte som att
+  författarna tagits bort.
+- **Loggrader** ur logstash (`log_index`) som nämner publikationens GUID, pubid eller id för dess
+  lagrade filer: indexeringsbegäranden, fel från storage när en fil saknas, uppslag som misslyckas.
+  Samma meddelande flera gånger i rad slås ihop (×N).
+
+`x` visar dokumentet som det ligger i Elasticsearch. Elasticsearch anropas bara med `_search`.
+
+Projekt har ingen historik: det finns inget händelseindex för projekt, och api-tjänsten loggar inte
+till logstash (kontrollerat i testmiljön december 2026). Logstash i testmiljön sparar ungefär fyra månader.
+
 ## Status
 
 - **Verifierat mot riktiga svar:** sök av publikationer och projekt (mockdatan i `tests/` bygger på dem).
 - **Overifierat:** personer och enheter kräver inloggning och är byggda efter Swagger-specarna och de
   fält som syns inbäddade i publikations- och projektsvaren. Fältnamn och svarsform kan behöva justeras
   i `entities.py` första gången de körs mot riktiga svar. Använd `x` (rått JSON) för att se vad som kommer.
-- Skrivande anrop (POST/PUT/DELETE) finns inte med medvetet.
+- Skrivande anrop (POST/PUT/DELETE) finns inte med medvetet. Enda POST är sökning (`_search`) i Elasticsearch.
 - Urklipp (`y`) och `o` är inte provade på alla plattformar.
 
 ## Struktur
@@ -84,6 +114,7 @@ Listor hämtar fler träffar automatiskt när du scrollar mot slutet (50 åt gå
 - `research_tui/config.py` – inställningsfil, miljövariabler, validering
 - `research_tui/client.py` – HTTP, cache, tydliga fel (t.ex. "kräver inloggning")
 - `research_tui/entities.py` – listrader, detaljvyer, relaterade anrop per entitet (ren logik)
+- `research_tui/history.py` – historik: ändringar ur händelseindexet, diff, loggrader (ren logik)
 - `research_tui/app.py` – Textual-gränssnittet och kommandoraden
 - `tests/` – `pytest`, körs mot mockade svar
 

@@ -24,12 +24,14 @@ KIND_LABEL = {
     "project": "Projekt",
     "person": "Personer",
     "organization": "Organisationer",
+    "event": "Historik",
 }
 COLUMNS = {
     "publication": ["År", "Typ", "Titel", "Författare"],
     "project": ["ID", "Titel", "Start", "Slut"],
     "person": ["Namn", "CID", "ORCID", "Titel/enhet"],
     "organization": ["Namn", "Sökväg", "Typ"],
+    "event": ["Tid", "Källa", "Typ", "Vem", "Beskrivning"],
 }
 
 # Kolumnbredder; för publikationer och projekt är de minsta bredder som fit_widths utgår från
@@ -39,6 +41,7 @@ WIDTHS = {
     "project": [6, 52, 10, 10],
     "person": [26, 10, 20, None],
     "organization": [36, 50, None],
+    "event": [19, 10, 9, 16, 30],
 }
 
 
@@ -53,6 +56,8 @@ def fit_widths(kind: str, total: int) -> list[int | None]:
         return [base[0], base[1], title, max(rest - title, 10)]
     if kind == "project":
         return [base[0], max(free - base[0] - base[2] - base[3], base[1]), base[2], base[3]]
+    if kind == "event":
+        return [*base[:4], max(free - sum(base[:4]), base[4])]
     return base
 
 
@@ -153,6 +158,9 @@ def sort_items(kind: str, items: list[dict]) -> list[dict]:
         return sorted(items, key=lambda d: str(d.get("Year") or ""), reverse=True)
     if kind == "project":
         return sorted(items, key=lambda d: project_span(d)[1], reverse=True)
+    if kind == "event":
+        from .history import sort_events
+        return sort_events(items)
     return items
 
 
@@ -231,7 +239,10 @@ def empty() -> Loader:
 
 # --------------------------------------------------------------------------- listrader
 
-def row(kind: str, d: dict, lang: str, wide: bool = False) -> list[str]:
+def row(kind: str, d: dict, lang: str, wide: bool = False) -> list:
+    if kind == "event":
+        from .history import row as event_row
+        return event_row(d, lang)
     if kind == "publication":
         authors = [person_name(p.get("PersonData") or {}) for p in d.get("Persons") or []]
         n = 10 if wide else 3
@@ -450,6 +461,9 @@ def _render_publication(t: Text, d: dict, lang: str, base: str) -> set[str]:
 
 
 def render_detail(kind: str, d: dict, lang: str, is_full: bool, base: str = "") -> Text:
+    if kind == "event":
+        from .history import render
+        return render(d, lang)
     t = Text()
     shown: set[str] = set()
     hint = "" if is_full else "\nTryck Enter för att hämta hela posten."
@@ -560,6 +574,8 @@ def related(c: ResearchClient, kind: str, d: dict, lang: str) -> list[Related]:
             papers = d["CachedIncludedPapers"]
             out.append(Related(f"Ingående artiklar ({len(papers)})", "publication",
                                f"Ingår i {d.get('Title') or ''}", listed(papers)))
+        if c is not None and c.config.logs and d.get("Id"):
+            out.append(history_related(c, d, lang))
     elif kind == "project":
         for p in (d.get("Persons") or [])[:10]:
             pe = p.get("Person") or {}
@@ -606,6 +622,13 @@ def related(c: ResearchClient, kind: str, d: dict, lang: str) -> list[Related]:
     return out
 
 
+def history_related(c: ResearchClient, d: dict, lang: str) -> Related:
+    from .history import history_loader
+    title = d.get("Title") or "(utan titel)"
+    return Related("Historik: ändringar och loggar", "event",
+                   f"Historik: {title[:40]}{'…' if len(title) > 40 else ''}", history_loader(c, d, lang))
+
+
 # --------------------------------------------------------------------------- övrigt
 
 def full_endpoint(kind: str, d: dict) -> tuple[str, str] | None:
@@ -622,6 +645,9 @@ def full_endpoint(kind: str, d: dict) -> tuple[str, str] | None:
 
 
 def primary_id(kind: str, d: dict) -> str:
+    if kind == "event":
+        from .history import primary_id as event_id
+        return event_id(d)
     if kind == "publication":
         return first(d, "IdentifierCplPubid") or str(d.get("Id") or "")
     if kind == "project":
