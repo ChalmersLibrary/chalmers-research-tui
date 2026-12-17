@@ -63,7 +63,7 @@ HELP = """\
   j / k      ner / upp          g / G   först / sist
   Ctrl+d/u   sida ner / upp     Enter   hämta hela posten
   r          relaterat (publikationer, projekt, personer, enheter)
-  h          historik för en publikation: ändringar och loggar
+  h          historik för publikationer och projekt
   Esc / Backspace   tillbaka till föregående lista
 
 [b]Övrigt[/b]
@@ -459,18 +459,18 @@ class ResearchApp(App):
         item = self._current()
         if item is None:
             return
-        if self.view.kind != "publication":
-            what = "Projekt loggas inte" if self.view.kind == "project" else "Det finns ingen historik"
-            self.notify(f"{what} i Elasticsearch. Historik finns bara för publikationer.", severity="warning")
+        kind = self.view.kind
+        if kind not in ("publication", "project"):
+            self.notify("Historik finns bara för publikationer och projekt.", severity="warning")
             return
-        if self.client.config.logs is None:
-            self.notify("Historik kräver [services.logs] i inställningsfilen (se config.example.toml).",
-                        severity="warning", timeout=8)
+        if kind == "publication" and self.client.config.logs is None:
+            self.notify("Historik för publikationer kräver [services.logs] i inställningsfilen "
+                        "(se config.example.toml).", severity="warning", timeout=8)
             return
-        if not item.get("Id"):
+        if not (item.get("Id") or kind == "project" and item.get("ID")):
             self.notify("Posten saknar id att söka historik med.", severity="warning")
             return
-        rel = E.history_related(self.client, item, self.lang)
+        rel = E.history_related(self.client, kind, item, self.lang)
         self.open_view(ViewState(rel.kind, rel.title, rel.loader))
 
     def action_layout(self) -> None:

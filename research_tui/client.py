@@ -17,6 +17,10 @@ TIMEOUT = httpx.Timeout(30, read=READ_TIMEOUT)  # anslutning, skrivning och pool
 class ApiError(Exception):
     """Fel från API:t, med ett meddelande som går att visa för användaren."""
 
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status  # HTTP-status när tjänsten svarade, annars None
+
 
 class ResearchClient:
     def __init__(self, config: Config, transport: httpx.AsyncBaseTransport | None = None) -> None:
@@ -69,11 +73,11 @@ class ResearchClient:
                 if self._auth[service]
                 else "Lägg in user och password i inställningsfilen."
             )
-            raise ApiError(f"{service}{path} kräver inloggning (HTTP {resp.status_code}). {hint}")
+            raise ApiError(f"{service}{path} kräver inloggning (HTTP {resp.status_code}). {hint}", resp.status_code)
         if resp.status_code == 404:
-            raise ApiError(f"Hittades inte: {service}{path}")
+            raise ApiError(f"Hittades inte: {service}{path}", 404)
         if resp.status_code >= 400:
-            raise ApiError(f"{service}{path} svarade HTTP {resp.status_code}{_es_reason(resp)}")
+            raise ApiError(f"{service}{path} svarade HTTP {resp.status_code}{_es_reason(resp)}", resp.status_code)
         try:
             data = resp.json()
         except ValueError as exc:

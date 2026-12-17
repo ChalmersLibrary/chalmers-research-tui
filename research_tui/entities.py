@@ -575,7 +575,7 @@ def related(c: ResearchClient, kind: str, d: dict, lang: str) -> list[Related]:
             out.append(Related(f"Ingående artiklar ({len(papers)})", "publication",
                                f"Ingår i {d.get('Title') or ''}", listed(papers)))
         if c is not None and c.config.logs and d.get("Id"):
-            out.append(history_related(c, d, lang))
+            out.append(history_related(c, "publication", d, lang))
     elif kind == "project":
         for p in (d.get("Persons") or [])[:10]:
             pe = p.get("Person") or {}
@@ -592,6 +592,8 @@ def related(c: ResearchClient, kind: str, d: dict, lang: str) -> list[Related]:
             if co:
                 out.append(Related(f"Finansiär: {org_name(co, lang)}", "organization",
                                    org_name(co, lang), single(co)))
+        if c is not None and (d.get("ID") or d.get("Id")):
+            out.append(history_related(c, "project", d, lang))
     elif kind == "person":
         pid = d.get("Id")
         if pid:
@@ -622,11 +624,19 @@ def related(c: ResearchClient, kind: str, d: dict, lang: str) -> list[Related]:
     return out
 
 
-def history_related(c: ResearchClient, d: dict, lang: str) -> Related:
-    from .history import history_loader
-    title = d.get("Title") or "(utan titel)"
-    return Related("Historik: ändringar och loggar", "event",
-                   f"Historik: {title[:40]}{'…' if len(title) > 40 else ''}", history_loader(c, d, lang))
+def history_related(c: ResearchClient, kind: str, d: dict, lang: str) -> Related:
+    """Historik för en publikation (händelseindex och loggar) eller ett projekt (api-tjänstens
+    historik, och loggar om [services.logs] är inställd)."""
+    if kind == "project":
+        from .project_history import history_loader
+        title = project_title(d, lang)
+        label = "Historik: ändringar och loggar" if c.config.logs else "Historik: ändringar"
+    else:
+        from .history import history_loader
+        title = d.get("Title") or "(utan titel)"
+        label = "Historik: ändringar och loggar"
+    return Related(label, "event", f"Historik: {title[:40]}{'…' if len(title) > 40 else ''}",
+                   history_loader(c, d, lang))
 
 
 # --------------------------------------------------------------------------- övrigt

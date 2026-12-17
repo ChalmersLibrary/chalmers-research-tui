@@ -40,7 +40,7 @@ url = "https://..."
 [services.organizations]
 url = "https://..."
 
-[services.logs]              # valfritt: Elasticsearch för historik (tangenten h)
+[services.logs]              # valfritt: Elasticsearch för historik och loggar (tangenten h)
 url = "https://...:9200"
 user = "..."
 password = "..."
@@ -51,7 +51,8 @@ password = "..."
 Se `config.example.toml` för hela mallen. Några regler:
 
 - Adresserna är obligatoriska för de fyra Research-tjänsterna. Saknas någon avslutas programmet med ett tydligt fel.
-  `[services.logs]` är valfri; utan den finns ingen historik.
+  `[services.logs]` är valfri; utan den finns ingen historik för publikationer, och projektens
+  historik visas utan loggrader.
 - Inloggningen skickas bara till den tjänst den gäller, aldrig till de andra.
 - Miljövariabler skriver över filen: `RESEARCH_USER`, `RESEARCH_PASS`, `RESEARCH_API_URL`,
   `RESEARCH_PUBLICATIONS_URL`, `RESEARCH_PERSONS_URL`, `RESEARCH_ORGANIZATIONS_URL`, `RESEARCH_LOGS_URL`,
@@ -69,7 +70,7 @@ Se `config.example.toml` för hela mallen. Några regler:
 | `j` `k` `g` `G` `Ctrl+d` `Ctrl+u` | Navigera i listan |
 | `Enter` | Hämta hela posten (detaljvyn uppdateras) |
 | `r` | Relaterat: publikationer, projekt, personer, enheter, finansiärer |
-| `h` | Historik för en publikation: ändringar och loggar (kräver `[services.logs]`) |
+| `h` | Historik för en publikation eller ett projekt: ändringar och loggar |
 | `Esc` / `Backspace` | Tillbaka till föregående lista |
 | `v` | Byt layout: lista och detaljer sida vid sida, eller listan över hela bredden med detaljerna under |
 | `x` | Visa rått JSON för vald post |
@@ -96,9 +97,29 @@ Listor hämtar fler träffar automatiskt när du scrollar mot slutet (50 åt gå
   Samma meddelande flera gånger i rad slås ihop (×N).
 
 `x` visar dokumentet som det ligger i Elasticsearch. Elasticsearch anropas bara med `_search`.
+Publikationernas historik kräver `[services.logs]`.
 
-Projekt har ingen historik: det finns inget händelseindex för projekt, och api-tjänsten loggar inte
-till logstash (kontrollerat i testmiljön december 2026). Logstash i testmiljön sparar ungefär fyra månader.
+`h` på ett projekt (eller "Historik" i `r`-menyn) visar projektets sparade versioner ur api-tjänsten
+(`/api/projects/{id}/history`), nyast först:
+
+- Varje historikrad är projektet som det såg ut **före** en ändring, med vem som ändrade och när.
+  Vad som ändrades räknas fram mot nästa rad, och för den senaste mot projektet som det ser ut nu:
+  titel, beskrivning (ord-diff; ändrad bara i HTML visas som formatering), datum, publiceringsstatus,
+  deltagare (roll, enhet, period), organisationer, finansiering (fält för fält per finansiär), ämnen,
+  identifierare och nyckelord.
+- Kopplingsraderna får nya id vid varje sparning, så de jämförs på vad de pekar på (person, enhet,
+  ämne). Att en enhet eller ett ämne bytt namn i referensdatan räknas inte som en ändring av projektet.
+  Deltagarnas verifiering jämförs inte: den sparas utan historikrad och skulle hamna på fel ändring.
+- Skapandet står för sig (`CreatedBy`/`CreatedDate`). Sparas projektet igen inom en minut (när
+  publiceringsstatusen sätts) räknas det som skapandet. Ändrades projektet innan historiken började
+  sparas syns den äldsta sparade versionen utan diff. Finns projektet inte längre är sista raden
+  borttagningen.
+- Med `[services.logs]` visas också loggrader från api-tjänsten (källa `projects/api`) som nämner
+  projektet: skapat, ändrat, borttaget, publiceringsstatus satt, fel vid läsning.
+
+`x` visar hela projektet efter ändringen (för borttagningen: historikraden). Api-tjänsten loggar till
+logstash först från december 2026; äldre ändringar har bara historikraderna. Logstash i testmiljön sparar
+ungefär fyra månader.
 
 ## Status
 
@@ -114,7 +135,8 @@ till logstash (kontrollerat i testmiljön december 2026). Logstash i testmiljön
 - `research_tui/config.py` – inställningsfil, miljövariabler, validering
 - `research_tui/client.py` – HTTP, cache, tydliga fel (t.ex. "kräver inloggning")
 - `research_tui/entities.py` – listrader, detaljvyer, relaterade anrop per entitet (ren logik)
-- `research_tui/history.py` – historik: ändringar ur händelseindexet, diff, loggrader (ren logik)
+- `research_tui/history.py` – publikationshistorik: ändringar ur händelseindexet, diff, loggrader (ren logik)
+- `research_tui/project_history.py` – projekthistorik: sparade versioner ur api-tjänsten, diff (ren logik)
 - `research_tui/app.py` – Textual-gränssnittet och kommandoraden
 - `tests/` – `pytest`, körs mot mockade svar
 

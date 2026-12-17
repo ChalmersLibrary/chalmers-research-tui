@@ -30,7 +30,8 @@ url = ""
 # password = "..."
 
 # Valfritt: Elasticsearch med publikationernas ändringshistorik och loggar (tangenten h).
-# Utan den här sektionen visas ingen historik. Indexnamnen nedan är standard.
+# Utan den här sektionen finns ingen historik för publikationer, och projektens historik
+# visas utan loggrader. Indexnamnen nedan är standard.
 # [services.logs]
 # url = "https://...:9200"
 # user = "..."

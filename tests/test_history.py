@@ -240,12 +240,3 @@ async def test_history_explains_when_unavailable():
         assert app.view.kind == "publication"
         assert any("services.logs" in n.message for n in app._notifications)
         assert not any(o.kind == "event" for o in E.related(app.client, "publication", FULL_PUB, "sv"))
-
-    app = make_app()
-    async with app.run_test() as pilot:
-        await pilot.press("escape", "2", *"p", "enter")
-        await pilot.pause(0.3)
-        await pilot.press("h")
-        await pilot.pause(0.1)
-        assert app.view.kind == "project"
-        assert any("Projekt loggas inte" in n.message for n in app._notifications)

@@ -517,6 +517,9 @@ def _summary(d: dict, lang: str) -> str:
 
 
 def row(d: dict, lang: str) -> list:
+    if d["_kind"] == "project":
+        from .project_history import row as project_row
+        return project_row(d, lang)
     t = local(d["_time"])
     if d["_kind"] == "edit":
         typ = d["type"]
@@ -524,7 +527,8 @@ def row(d: dict, lang: str) -> list:
                 d.get("who") or "", _summary(d, lang)]
     style = LEVEL_STYLE.get(d["level"], "")
     msg = _short(d["message"].split("\n")[0], 300) + (f"  ×{d['count']}" if d.get("count", 1) > 1 else "")
-    return [t, d["source"].removeprefix("publications/"), Text(d["level"], style=style), "", Text(msg, style=style)]
+    source = d["source"].removeprefix("publications/").removeprefix("projects/")
+    return [t, source, Text(d["level"], style=style), "", Text(msg, style=style)]
 
 
 def _word_diff(t: Text, a: str, b: str) -> None:
@@ -569,6 +573,9 @@ def _render_change(t: Text, c: Change) -> None:
 
 
 def render(d: dict, lang: str) -> Text:
+    if d["_kind"] == "project":
+        from .project_history import render as project_render
+        return project_render(d, lang)
     t = Text()
     src = d["_source"]
     if d["_kind"] == "note":
@@ -640,5 +647,8 @@ def render(d: dict, lang: str) -> Text:
 
 
 def primary_id(d: dict) -> str:
+    if d["_kind"] == "project":
+        from .project_history import primary_id as project_id
+        return project_id(d)
     src = d["_source"]
     return src.get("publicationId") or d.get("message") or ""
