@@ -19,6 +19,23 @@ research-tui
 Kör i en riktig terminal: Terminal.app/iTerm2 på Mac, Windows Terminal eller PowerShell på Windows.
 Git Bash i sin standardterminal (mintty) ritar inte gränssnittet.
 
+## Windows, steg för steg
+
+1. Installera Python 3.11 eller senare från [python.org](https://www.python.org/downloads/).
+   **Kryssa i "Add python.exe to PATH"** i installerarens första ruta, annars hittas inte kommandona nedan.
+2. Öppna PowerShell eller Windows Terminal och kör:
+   ```powershell
+   pip install https://github.com/ChalmersLibrary/chalmers-research-tui/archive/refs/heads/main.zip
+   ```
+3. Lägg inställningsfilen du har fått som `%APPDATA%\chalmers-research-tui\config.toml`.
+   Kör `research-tui --init` om du vill se den fullständiga sökvägen. Kommandot skapar då en tom
+   fil där, som du sedan ersätter med din.
+4. Starta med `research-tui`.
+
+Uppdatera till senaste versionen med samma kommando som i steg 2, med `--upgrade` tillagt.
+Får du "känns inte igen som ett kommando" saknas Python i PATH: kör Python-installeraren igen,
+välj **Modify** och kryssa i **Add Python to environment variables**.
+
 ## Windows-installerare
 
 För den som inte vill installera Python finns en färdig installerare för Windows 10/11,
@@ -29,7 +46,9 @@ För den som inte vill installera Python finns en färdig installerare för Wind
   `%APPDATA%\chalmers-research-tui\config.toml`. Fältet kan lämnas tomt, så behålls en befintlig fil.
 - Programmet startas från Start-menyn och öppnas i Windows Terminal.
 - Installeraren är inte signerad. Windows visar därför "Windows skyddade datorn" första gången:
-  klicka på **Mer information** och sedan **Kör ändå**.
+  klicka på **Mer information** och sedan **Kör ändå**. På datorer där IT har tagit bort den
+  möjligheten (till exempel Chalmers datorer) går installeraren inte att köra. Följ då
+  [stegen ovan](#windows-steg-för-steg) i stället.
 - Vid avinstallation får man frågan om inställningsfilen ska tas bort.
 - Tyst installation, till exempel för IT-utrullning:
   `ResearchTUI-Setup-0.1.0.exe /SILENT /CONFIG="C:\sökväg\config.toml"`
