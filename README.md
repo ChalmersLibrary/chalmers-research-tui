@@ -5,7 +5,7 @@ Byggt med [Textual](https://textual.textualize.io/) (Python 3.11+).
 
 ![Skärmbild från gränssnittet](images/tui-example-publications.png)
 
-![Skärmbild från gränssnittet](images/tui-example-projects.png)
+![Skärmbild: historik för ett projekt, med ändringar och loggrader](images/tui-example-projects.png)
 
 ## Kom igång
 
