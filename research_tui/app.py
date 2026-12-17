@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -543,6 +545,8 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument("--config", metavar="FIL", type=Path, help="inställningsfil (standard visas av --init)")
     parser.add_argument("--init", action="store_true", help="skapa en tom inställningsfil och avsluta")
+    parser.add_argument("--import-config", metavar="FIL", type=Path,
+                        help="kopiera en inställningsfil du har fått till rätt plats och avsluta")
     args = parser.parse_args(argv)
 
     try:
@@ -550,7 +554,19 @@ def main(argv: list[str] | None = None) -> None:
             path = cfgmod.write_template(args.config)
             print(f"Skapade {path}\nFyll i adresserna (och ev. user/password) och kör sedan {cfgmod.command()}.")
             return
-        config = cfgmod.load(args.config)
+        if args.import_config:
+            path = cfgmod.import_file(args.import_config, args.config)
+            print(f"Kopierade inställningsfilen till {path}\nStarta med: {cfgmod.command()}")
+            return
+        try:
+            config = cfgmod.load(args.config)
+        except ConfigError:
+            missing = args.config is None and not cfgmod.default_path().exists()
+            if not (missing and _interactive()):
+                raise
+            config = _ask_for_config()
+            if config is None:
+                sys.exit(2)
     except ConfigError as exc:
         if _FROZEN and args.config is None and not cfgmod.default_path().exists():
             # Installerad exe: "kör research-tui --init" hjälper ingen som startar från Start-menyn.
@@ -572,6 +588,57 @@ def main(argv: list[str] | None = None) -> None:
 # Paketerad exe (PyInstaller), startad från Start-menyn: konsolfönstret stängs när programmet
 # avslutas, så ett felmeddelande skulle försvinna innan någon hinner läsa det.
 _FROZEN = getattr(sys, "frozen", False)
+
+
+def _interactive() -> bool:
+    return all(s is not None and s.isatty() for s in (sys.stdin, sys.stdout))
+
+
+def _dropped_path(answer: str, posix: bool | None = None) -> Path | None:
+    """Sökvägen ur det som klistrades in när en fil drogs till terminalfönstret.
+
+    Windows Terminal sätter citattecken runt sökvägar med mellanslag; Terminal.app på Mac
+    skyddar mellanslag med bakstreck i stället.
+    """
+    text = answer.strip()
+    if not text:
+        return None
+    if posix is None:
+        posix = os.name == "posix"
+    if posix:
+        try:
+            parts = shlex.split(text)
+        except ValueError:
+            parts = [text]
+        text = parts[0] if len(parts) == 1 else text
+    elif len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
+        text = text[1:-1]
+    return Path(text)
+
+
+def _ask_for_config() -> Config | None:
+    """Ingen inställningsfil: be om den man har fått och kopiera den till rätt plats."""
+    print(
+        "Inställningsfilen saknas.\n"
+        "Dra in filen du har fått till det här fönstret, eller skriv sökvägen, och tryck Enter.\n"
+        f"Den kopieras till {cfgmod.default_path()}\n"
+        "Tom rad avbryter."
+    )
+    while True:
+        try:
+            src = _dropped_path(input("> "))
+        except (EOFError, KeyboardInterrupt):
+            return None
+        if src is None:
+            return None
+        try:
+            path = cfgmod.import_file(src)
+            config = cfgmod.load()
+        except ConfigError as exc:
+            print(f"{exc}\nFörsök igen, eller tryck Enter för att avbryta.")
+            continue
+        print(f"Kopierade till {path}")
+        return config
 
 
 def _pause_before_exit() -> None:

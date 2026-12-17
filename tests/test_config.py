@@ -223,3 +223,20 @@ async def test_es_error_reason_is_shown(tmp_path):
         await client.search("events-x", {})
     await client.aclose()
     assert "No mapping found for [time]" in str(e.value)
+
+
+def test_import_file_validates_copies_and_replaces(tmp_path):
+    src = write(tmp_path, FULL, mode=0o644)
+    dest = tmp_path / "ny" / "config.toml"
+    assert C.import_file(src, dest) == dest
+    assert dest.read_text(encoding="utf-8") == FULL
+    if os.name == "posix":
+        assert (dest.stat().st_mode & 0o777) == 0o600
+    # En felaktig fil ersätter inte den fungerande.
+    bad = tmp_path / "trasig.toml"
+    bad.write_text('[services.api]\nurl = "https://a.example.org"', encoding="utf-8")
+    with pytest.raises(C.ConfigError, match="Adress saknas"):
+        C.import_file(bad, dest)
+    assert dest.read_text(encoding="utf-8") == FULL
+    with pytest.raises(C.ConfigError, match="finns inte"):
+        C.import_file(tmp_path / "saknas.toml", dest)

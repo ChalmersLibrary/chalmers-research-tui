@@ -244,3 +244,23 @@ def write_template(path: Path | None = None) -> Path:
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(TEMPLATE)
     return path
+
+
+def import_file(src: Path, path: Path | None = None) -> Path:
+    """Kopiera en inställningsfil man har fått till rätt plats. Kontrolleras först, så att
+    en felaktig fil inte ersätter en fungerande. Skriver över en befintlig fil."""
+    src = src.expanduser()
+    if not src.is_file():
+        raise ConfigError(f"Filen finns inte: {src}")
+    load(src, env={})
+    path = (path or default_path()).expanduser()
+    if path.exists() and path.resolve() == src.resolve():
+        return path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = src.read_bytes()
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    if os.name == "posix":
+        os.chmod(path, 0o600)  # en befintlig fil behåller annars sina gamla rättigheter
+    return path

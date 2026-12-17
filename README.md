@@ -26,15 +26,17 @@ Git Bash i sin standardterminal (mintty) ritar inte gränssnittet.
    ```powershell
    python -m pip install https://github.com/ChalmersLibrary/chalmers-research-tui/archive/refs/heads/main.zip
    ```
-3. Lägg inställningsfilen du har fått som `%APPDATA%\chalmers-research-tui\config.toml`.
-   Kör `python -m research_tui --init` om du vill se den fullständiga sökvägen. Kommandot skapar då en tom
-   fil där, som du sedan ersätter med din.
-4. Starta med:
+3. Starta med:
    ```powershell
    python -m research_tui
    ```
+   Första gången frågar programmet efter inställningsfilen du har fått. Dra in filen till
+   terminalfönstret och tryck Enter. Programmet kopierar den till rätt plats och startar.
+   Det går också att kopiera filen med ett kommando:
+   `python -m research_tui --import-config Downloads\config.toml`.
 
 Uppdatera till senaste versionen med samma kommando som i steg 2, med `--upgrade` tillagt.
+Får du fortfarande den gamla versionen, lägg till `--force-reinstall --no-deps` också.
 
 Kommandot `research-tui` fungerar bara om Pythons `Scripts`-mapp finns i PATH. Det gör den inte
 med Python install manager, som python.org erbjuder från och med 3.14. Därför startar stegen

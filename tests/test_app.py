@@ -1,4 +1,6 @@
 """Tester mot mockade svar som följer de riktiga svaren från testtjänsterna."""
+from pathlib import Path
+
 import httpx
 import pytest
 
@@ -223,3 +225,21 @@ async def test_loading_indicator_while_fetching():
         assert str(app.query_one("#status").render())[0] not in SPINNER
         assert app.view.items and app.view.items[0]["Title"].startswith("Investigation")
         gate.set()
+
+
+@pytest.mark.parametrize(
+    "pasted, expected",
+    [
+        ("", None),
+        ("   ", None),
+        ('"C:\\Users\\a b\\Downloads\\config.toml"', "C:\\Users\\a b\\Downloads\\config.toml"),
+        ("/Users/a\\ b/Downloads/config.toml ", "/Users/a b/Downloads/config.toml"),
+        ("'/tmp/x y/config.toml'", "/tmp/x y/config.toml"),
+    ],
+)
+def test_dropped_path(pasted, expected):
+    from research_tui import app as A
+
+    posix = "\\" not in (expected or "")
+    result = A._dropped_path(pasted, posix=posix)
+    assert (None if result is None else str(result)) == (None if expected is None else str(Path(expected)))
