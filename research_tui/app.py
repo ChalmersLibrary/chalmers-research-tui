@@ -552,9 +552,34 @@ def main(argv: list[str] | None = None) -> None:
             return
         config = cfgmod.load(args.config)
     except ConfigError as exc:
+        if _FROZEN and args.config is None and not cfgmod.default_path().exists():
+            # Installerad exe: "kör research-tui --init" hjälper ingen som startar från Start-menyn.
+            exc = ConfigError(
+                "Inställningsfilen saknas.\n"
+                "Kör installationsprogrammet igen och välj filen du har fått, eller lägg den här:\n"
+                f"  {cfgmod.default_path()}"
+            )
         print(exc, file=sys.stderr)
+        _pause_before_exit()
         sys.exit(2)
-    ResearchApp(config).run()
+    app = ResearchApp(config)
+    app.run()
+    if app.return_code:
+        _pause_before_exit()
+        sys.exit(app.return_code)
+
+
+# Paketerad exe (PyInstaller), startad från Start-menyn: konsolfönstret stängs när programmet
+# avslutas, så ett felmeddelande skulle försvinna innan någon hinner läsa det.
+_FROZEN = getattr(sys, "frozen", False)
+
+
+def _pause_before_exit() -> None:
+    if _FROZEN and sys.stdin is not None and sys.stdin.isatty():
+        try:
+            input("\nTryck Enter för att stänga.")
+        except (EOFError, KeyboardInterrupt):
+            pass
 
 
 if __name__ == "__main__":

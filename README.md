@@ -19,6 +19,27 @@ research-tui
 Kör i en riktig terminal: Terminal.app/iTerm2 på Mac, Windows Terminal eller PowerShell på Windows.
 Git Bash i sin standardterminal (mintty) ritar inte gränssnittet.
 
+## Windows-installerare
+
+För den som inte vill installera Python finns en färdig installerare för Windows 10/11,
+`ResearchTUI-Setup-<version>.exe`, under Releases.
+
+- Installerar för den egna användaren och kräver inga administratörsrättigheter.
+- Under installationen väljer man inställningsfilen man har fått. Den kopieras till
+  `%APPDATA%\chalmers-research-tui\config.toml`. Fältet kan lämnas tomt, så behålls en befintlig fil.
+- Programmet startas från Start-menyn och öppnas i Windows Terminal.
+- Installeraren är inte signerad. Windows visar därför "Windows skyddade datorn" första gången:
+  klicka på **Mer information** och sedan **Kör ändå**.
+- Vid avinstallation får man frågan om inställningsfilen ska tas bort.
+- Tyst installation, till exempel för IT-utrullning:
+  `ResearchTUI-Setup-0.1.0.exe /SILENT /CONFIG="C:\sökväg\config.toml"`
+
+**Bygga en ny version:** höj `version` i `pyproject.toml`, checka in, och tagga med samma version:
+`git tag v0.2.0 && git push --tags`. GitHub Actions ([.github/workflows/windows.yml](.github/workflows/windows.yml))
+kör testerna, bygger med PyInstaller och Inno Setup ([packaging/windows/](packaging/windows/)) och lägger
+installeraren som en release. Arbetsflödet kan också startas för hand under Actions; då hamnar
+installeraren som en nedladdningsbar artefakt på körningens sida.
+
 ## Inställningsfil
 
 Standardplats (kan ändras med `--config FIL` eller miljövariabeln `RESEARCH_TUI_CONFIG`):
