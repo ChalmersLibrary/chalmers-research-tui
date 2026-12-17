@@ -115,6 +115,18 @@ def default_path() -> Path:
     return base / "chalmers-research-tui" / "config.toml"
 
 
+def command() -> str:
+    """Kommandot att hänvisa till i meddelanden: samma sätt som programmet startades på.
+
+    Med `python -m research_tui` finns `research-tui` ofta inte i PATH (pip:s Scripts-mapp
+    saknas där med Pythons installationshanterare på Windows).
+    """
+    spec = getattr(sys.modules.get("__main__"), "__spec__", None)
+    if spec is not None and spec.name in ("research_tui.__main__", "research_tui.app"):
+        return "python -m " + spec.name.removesuffix(".__main__")
+    return "research-tui"
+
+
 def _str(value: Any, where: str) -> str | None:
     if value is None:
         return None
@@ -203,7 +215,7 @@ def load(path: Path | None = None, env: dict[str, str] | None = None) -> Config:
 
     if missing:
         where = str(source or path)
-        hint = "" if source else f"\nSkapa en mall med:  research-tui --init  (skapar {path})"
+        hint = "" if source else f"\nSkapa en mall med:  {command()} --init  (skapar {path})"
         raise ConfigError(
             f"Adress saknas för: {', '.join(missing)}.\nFyll i [services.<namn>] url i {where}.{hint}"
         )

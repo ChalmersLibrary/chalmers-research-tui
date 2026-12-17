@@ -22,19 +22,25 @@ Git Bash i sin standardterminal (mintty) ritar inte gränssnittet.
 ## Windows, steg för steg
 
 1. Installera Python 3.11 eller senare från [python.org](https://www.python.org/downloads/).
-   **Kryssa i "Add python.exe to PATH"** i installerarens första ruta, annars hittas inte kommandona nedan.
 2. Öppna PowerShell eller Windows Terminal och kör:
    ```powershell
-   pip install https://github.com/ChalmersLibrary/chalmers-research-tui/archive/refs/heads/main.zip
+   python -m pip install https://github.com/ChalmersLibrary/chalmers-research-tui/archive/refs/heads/main.zip
    ```
 3. Lägg inställningsfilen du har fått som `%APPDATA%\chalmers-research-tui\config.toml`.
-   Kör `research-tui --init` om du vill se den fullständiga sökvägen. Kommandot skapar då en tom
+   Kör `python -m research_tui --init` om du vill se den fullständiga sökvägen. Kommandot skapar då en tom
    fil där, som du sedan ersätter med din.
-4. Starta med `research-tui`.
+4. Starta med:
+   ```powershell
+   python -m research_tui
+   ```
 
 Uppdatera till senaste versionen med samma kommando som i steg 2, med `--upgrade` tillagt.
-Får du "känns inte igen som ett kommando" saknas Python i PATH: kör Python-installeraren igen,
-välj **Modify** och kryssa i **Add Python to environment variables**.
+
+Kommandot `research-tui` fungerar bara om Pythons `Scripts`-mapp finns i PATH. Det gör den inte
+med Python install manager, som python.org erbjuder från och med 3.14. Därför startar stegen
+ovan programmet med `python -m research_tui`, som fungerar oavsett.
+Får du "känns inte igen som ett kommando" redan för `python`, kör Python-installeraren igen och
+se till att Python läggs till i PATH.
 
 ## Windows-installerare
 

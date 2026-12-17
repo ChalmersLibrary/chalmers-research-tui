@@ -539,7 +539,7 @@ class ResearchApp(App):
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
-        prog="research-tui", description="Terminalgränssnitt för research.chalmers.se:s API:er."
+        prog=cfgmod.command(), description="Terminalgränssnitt för research.chalmers.se:s API:er."
     )
     parser.add_argument("--config", metavar="FIL", type=Path, help="inställningsfil (standard visas av --init)")
     parser.add_argument("--init", action="store_true", help="skapa en tom inställningsfil och avsluta")
@@ -548,7 +548,7 @@ def main(argv: list[str] | None = None) -> None:
     try:
         if args.init:
             path = cfgmod.write_template(args.config)
-            print(f"Skapade {path}\nFyll i adresserna (och ev. user/password) och kör sedan research-tui.")
+            print(f"Skapade {path}\nFyll i adresserna (och ev. user/password) och kör sedan {cfgmod.command()}.")
             return
         config = cfgmod.load(args.config)
     except ConfigError as exc:
