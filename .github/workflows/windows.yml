@@ -44,15 +44,17 @@ jobs:
         run: pyinstaller --noconfirm --clean packaging/windows/research-tui.spec
 
       - name: Snabbtest av exe-filen
-        shell: pwsh
+        # bash, inte pwsh: PowerShell gör stderr från exe-filer till fel och avbryter steget.
+        shell: bash
         run: |
-          & dist\research-tui\research-tui.exe --help
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          # Utan inställningsfil ska den avsluta med ett begripligt fel, inte krascha.
-          $env:RESEARCH_TUI_CONFIG = "$env:RUNNER_TEMP\saknas.toml"
-          $out = & dist\research-tui\research-tui.exe 2>&1 | Out-String
-          Write-Output $out
-          if ($LASTEXITCODE -ne 2) { throw "Väntade avslutskod 2, fick $LASTEXITCODE" }
+          dist/research-tui/research-tui.exe --help
+          # Utan inställningsfil ska den avsluta med ett begripligt fel (kod 2), inte krascha.
+          code=0
+          RESEARCH_TUI_CONFIG="$RUNNER_TEMP/saknas.toml" dist/research-tui/research-tui.exe || code=$?
+          if [[ $code -ne 2 ]]; then
+            echo "::error::Väntade avslutskod 2, fick $code"
+            exit 1
+          fi
 
       - name: Inno Setup
         shell: pwsh
